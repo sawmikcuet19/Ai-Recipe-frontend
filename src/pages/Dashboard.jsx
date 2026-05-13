@@ -1,35 +1,62 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
-import { ChefHat, UtensilsCrossed, Calendar, ShoppingCart, TrendingUp, Clock } from 'lucide-react';
-import { dummyStats, getRecentRecipes, getUpcomingMeals } from '../data/dummyData';
+import { ChefHat, UtensilsCrossed, Calendar, ShoppingCart, TrendingUp, Clock, Sparkles, ShoppingBag, Plus, ArrowRight, Loader2 } from 'lucide-react';
+import api from '../services/api';
 
 const Dashboard = () => {
     const [stats, setStats] = useState({
         totalRecipes: 0,
         pantryItems: 0,
-        mealsThisWeek: 0
+        upcomingMeals: 0,
+        shoppingItems: 0
     });
     const [recentRecipes, setRecentRecipes] = useState([]);
     const [upcomingMeals, setUpcomingMeals] = useState([]);
+    const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        // Load dummy data
-        setStats({
-            totalRecipes: dummyStats.recipes.total_recipes,
-            pantryItems: dummyStats.pantry.total_items,
-            mealsThisWeek: dummyStats.mealPlans.this_week_count
-        });
-        setRecentRecipes(getRecentRecipes(5));
-        setUpcomingMeals(getUpcomingMeals(5));
+        fetchDashboardData();
     }, []);
+
+    const fetchDashboardData = async () => {
+        try {
+            setLoading(true);
+            const [recipesRes, pantryRes, mealPlansRes, shoppingRes] = await Promise.all([
+                api.get('/recipes'),
+                api.get('/pantry'),
+                api.get('/meal-plans'),
+                api.get('/shopping-list')
+            ]);
+
+            setStats({
+                totalRecipes: recipesRes.data.data.length,
+                pantryItems: pantryRes.data.data.length,
+                upcomingMeals: mealPlansRes.data.data.length,
+                shoppingItems: shoppingRes.data.data.length
+            });
+            setRecentRecipes(recipesRes.data.data.slice(0, 3));
+            setUpcomingMeals(mealPlansRes.data.data.slice(0, 3));
+        } catch (error) {
+            console.error('Failed to load dashboard data');
+        } finally {
+            setLoading(false);
+        }
+    };
 
     return (
         <div className="min-h-screen bg-gray-50">
             <Navbar />
 
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-                {/* Header */}
+                {loading ? (
+                    <div className="flex flex-col items-center justify-center py-20">
+                        <Loader2 className="w-10 h-10 text-emerald-500 animate-spin mb-4" />
+                        <p className="text-gray-500">Loading your dashboard...</p>
+                    </div>
+                ) : (
+                    <>
+                        {/* Header */}
                 <div className="mb-8">
                     <h1 className="text-3xl font-bold text-gray-900">Dashboard</h1>
                     <p className="text-gray-600 mt-1">Welcome back! Here's your cooking overview</p>
@@ -52,7 +79,7 @@ const Dashboard = () => {
                     <StatCard
                         icon={<Calendar className="w-6 h-6" />}
                         label="Meals This Week"
-                        value={stats.mealsThisWeek}
+                        value={stats.upcomingMeals}
                         color="purple"
                     />
                 </div>
@@ -158,6 +185,8 @@ const Dashboard = () => {
                         )}
                     </div>
                 </div>
+                </>
+                )}
             </div>
         </div>
     );

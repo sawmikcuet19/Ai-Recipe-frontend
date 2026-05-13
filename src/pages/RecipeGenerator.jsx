@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
-import { ChefHat, Sparkles, Plus, X, Clock, Users } from 'lucide-react';
+import { ChefHat, Sparkles, Plus, X, Clock, Users, Loader2 } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import toast from 'react-hot-toast';
-import { dummyPreferences, dummyGeneratedRecipe } from '../data/dummyData';
+import api from '../services/api';
 
 const CUISINES = ['Any', 'Italian', 'Mexican', 'Indian', 'Chinese', 'Japanese', 'Thai', 'French', 'Mediterranean', 'American'];
 const DIETARY_OPTIONS = ['Vegetarian', 'Vegan', 'Gluten-Free', 'Dairy-Free', 'Keto', 'Paleo'];
@@ -27,16 +27,22 @@ const RecipeGenerator = () => {
 
     // Load user preferences on component mount
     useEffect(() => {
-        // Load dummy preferences
-        if (dummyPreferences.dietary_restrictions && dummyPreferences.dietary_restrictions.length > 0) {
-            setDietaryRestrictions(dummyPreferences.dietary_restrictions);
-        }
-        if (dummyPreferences.preferred_cuisines && dummyPreferences.preferred_cuisines.length > 0) {
-            setCuisineType(dummyPreferences.preferred_cuisines[0]);
-        }
-        if (dummyPreferences.default_servings) {
-            setServings(dummyPreferences.default_servings);
-        }
+        const fetchPreferences = async () => {
+            try {
+                const response = await api.get('/users/profile');
+                if (response.data.success && response.data.data.preference) {
+                    const pref = response.data.data.preference;
+                    setDietaryRestrictions(JSON.parse(pref.dietary_restrictions || '[]'));
+                    if (pref.preferred_cuisines && JSON.parse(pref.preferred_cuisines).length > 0) {
+                        setCuisineType(JSON.parse(pref.preferred_cuisines)[0]);
+                    }
+                    setServings(pref.default_servings || 4);
+                }
+            } catch (error) {
+                console.error('Failed to load preferences');
+            }
+        };
+        fetchPreferences();
     }, []);
 
     const addIngredient = () => {
@@ -58,7 +64,7 @@ const RecipeGenerator = () => {
         }
     };
 
-    const handleGenerate = () => {
+    const handleGenerate = async () => {
         if (!usePantry && ingredients.length === 0) {
             toast.error('Please add at least one ingredient or use pantry items');
             return;
@@ -67,19 +73,60 @@ const RecipeGenerator = () => {
         setGenerating(true);
         setGeneratedRecipe(null);
 
-        // Simulate API delay
-        setTimeout(() => {
-            setGeneratedRecipe(dummyGeneratedRecipe);
-            toast.success('Recipe generated successfully!');
+        try {
+            const response = await api.post('/generate', {
+                ingredients,
+                usePantry,
+                cuisineType,
+                dietaryRestrictions,
+                servings,
+                cookingTime
+            });
+
+            if (response.data.success) {
+                setGeneratedRecipe(response.data.data);
+                toast.success('Recipe generated successfully!');
+            }
+        } catch (error) {
+            toast.error(error.response?.data?.message || 'Failed to generate recipe');
+        } finally {
             setGenerating(false);
-        }, 1500);
+        }
     };
 
-    const handleSaveRecipe = () => {
+    const handleSaveRecipe = async () => {
         if (!generatedRecipe) return;
 
-        // UI-only save (no API call)
-        toast.success('Recipe saved to your collection!');
+        setSaving(true);
+        try {
+            const response = await api.post('/recipes', {
+                name: generatedRecipe.name,
+                description: generatedRecipe.description,
+                cuisine_type: generatedRecipe.cuisineType,
+                difficulty: generatedRecipe.difficulty,
+                prep_time: generatedRecipe.prepTime,
+                cook_time: generatedRecipe.cookTime,
+                servings: generatedRecipe.servings,
+                instructions: generatedRecipe.instructions,
+                dietary_tags: generatedRecipe.dietaryTags,
+                user_notes: generatedRecipe.user_notes,
+                image_url: generatedRecipe.image_url,
+                ingredients: generatedRecipe.ingredients.map(ing => ({
+                    ingredient_name: ing.name,
+                    quantity: parseFloat(ing.quantity) || 1,
+                    unit: ing.unit
+                })),
+                nutrition: generatedRecipe.nutrition
+            });
+
+            if (response.data.success) {
+                toast.success('Recipe saved to your collection!');
+            }
+        } catch (error) {
+            toast.error('Failed to save recipe');
+        } finally {
+            setSaving(false);
+        }
     };
 
     return (

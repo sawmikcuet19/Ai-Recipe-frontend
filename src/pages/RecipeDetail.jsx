@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { Clock, Users, ChefHat, ArrowLeft, Trash2, Calendar } from 'lucide-react';
+import { Clock, Users, ChefHat, ArrowLeft, Trash2, Calendar, Heart, Share2, ShoppingCart, Loader2, AlertCircle } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import toast from 'react-hot-toast';
-import { getRecipeById } from '../data/dummyData';
+import api from '../services/api';
 
 const RecipeDetail = () => {
     const { id } = useParams();
@@ -11,28 +11,39 @@ const RecipeDetail = () => {
     const [recipe, setRecipe] = useState(null);
     const [servings, setServings] = useState(4);
     const [checkedIngredients, setCheckedIngredients] = useState(new Set());
+    const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        loadRecipe();
+        fetchRecipe();
     }, [id]);
 
-    const loadRecipe = () => {
-        const recipeData = getRecipeById(parseInt(id));
-        if (recipeData) {
-            setRecipe(recipeData);
-            setServings(recipeData.servings || 4);
-        } else {
+    const fetchRecipe = async () => {
+        try {
+            setLoading(true);
+            const response = await api.get(`/recipes/${id}`);
+            if (response.data.success) {
+                const data = response.data.data;
+                setRecipe(data);
+                setServings(data.servings || 4);
+            }
+        } catch (error) {
             toast.error('Recipe not found');
             navigate('/recipes');
         }
     };
 
-    const handleDelete = () => {
+    const handleDelete = async () => {
         if (!confirm('Are you sure you want to delete this recipe?')) return;
 
-        // UI-only delete
-        toast.success('Recipe deleted');
-        navigate('/recipes');
+        try {
+            const response = await api.delete(`/recipes/${id}`);
+            if (response.data.success) {
+                toast.success('Recipe deleted');
+                navigate('/recipes');
+            }
+        } catch (error) {
+            toast.error('Failed to delete recipe');
+        }
     };
 
     const toggleIngredient = (index) => {
@@ -49,9 +60,19 @@ const RecipeDetail = () => {
         return ((originalQty * servings) / originalServings).toFixed(2);
     };
 
-    if (!recipe) {
-        return null;
+    if (loading) {
+        return (
+            <div className="min-h-screen bg-gray-50">
+                <Navbar />
+                <div className="flex flex-col items-center justify-center py-20">
+                    <Loader2 className="w-10 h-10 text-emerald-500 animate-spin mb-4" />
+                    <p className="text-gray-500">Loading recipe details...</p>
+                </div>
+            </div>
+        );
     }
+
+    if (!recipe) return null;
 
     const totalTime = (recipe.prep_time || 0) + (recipe.cook_time || 0);
     const originalServings = recipe.servings || 4;
@@ -213,15 +234,15 @@ const RecipeDetail = () => {
                         </div>
 
                         {/* Nutrition Info */}
-                        {recipe.nutrition && (
+                        {(recipe.calories !== undefined || recipe.protein !== undefined) && (
                             <div className="bg-white rounded-xl border border-gray-200 p-6">
                                 <h2 className="text-xl font-semibold text-gray-900 mb-4">Nutrition (per serving)</h2>
                                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
-                                    <NutritionCard label="Calories" value={recipe.nutrition.calories} unit="kcal" />
-                                    <NutritionCard label="Protein" value={recipe.nutrition.protein} unit="g" />
-                                    <NutritionCard label="Carbs" value={recipe.nutrition.carbs} unit="g" />
-                                    <NutritionCard label="Fats" value={recipe.nutrition.fats} unit="g" />
-                                    <NutritionCard label="Fiber" value={recipe.nutrition.fiber} unit="g" />
+                                    {recipe.calories !== undefined && <NutritionCard label="Calories" value={recipe.calories} unit="kcal" />}
+                                    {recipe.protein !== undefined && <NutritionCard label="Protein" value={recipe.protein} unit="g" />}
+                                    {recipe.carbs !== undefined && <NutritionCard label="Carbs" value={recipe.carbs} unit="g" />}
+                                    {recipe.fats !== undefined && <NutritionCard label="Fats" value={recipe.fats} unit="g" />}
+                                    {recipe.fiber !== undefined && <NutritionCard label="Fiber" value={recipe.fiber} unit="g" />}
                                 </div>
                             </div>
                         )}

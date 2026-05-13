@@ -1,82 +1,132 @@
 import { useState, useEffect } from 'react';
-import { ShoppingCart, Plus, X, Check, Trash2 } from 'lucide-react';
+import { 
+    Plus, Search, Trash2, CheckCircle2, Circle, 
+    ShoppingCart, Filter, MoreVertical, Loader2, X, Check, ChefHat
+} from 'lucide-react';
 import Navbar from '../components/Navbar';
 import toast from 'react-hot-toast';
-import { dummyShoppingListItems } from '../data/dummyData';
+import api from '../services/api';
 
-const CATEGORIES = ['Produce', 'Dairy', 'Meat', 'Grains', 'Spices', 'Beverages', 'Other'];
+const CATEGORIES = ['Vegetables', 'Fruits', 'Dairy', 'Meat', 'Grains', 'Pantry', 'Other'];
 
 const ShoppingList = () => {
     const [items, setItems] = useState([]);
-    const [groupedItems, setGroupedItems] = useState({});
+    const [loading, setLoading] = useState(true);
     const [showAddModal, setShowAddModal] = useState(false);
+    const [newItem, setNewItem] = useState({ ingredient_name: '', quantity: '', unit: '', category: 'Other' });
 
     useEffect(() => {
-        loadShoppingList();
+        fetchShoppingList();
     }, []);
 
-    const loadShoppingList = () => {
-        setItems(dummyShoppingListItems);
-        organizeByCategory(dummyShoppingListItems);
-    };
-
-    const organizeByCategory = (itemsList) => {
-        const grouped = {};
-        itemsList.forEach(item => {
-            const category = item.category || 'Other';
-            if (!grouped[category]) {
-                grouped[category] = [];
+    const fetchShoppingList = async () => {
+        try {
+            setLoading(true);
+            const response = await api.get('/shopping-list');
+            if (response.data.success) {
+                setItems(response.data.data);
             }
-            grouped[category].push(item);
-        });
-        setGroupedItems(grouped);
+        } catch (error) {
+            toast.error('Failed to load shopping list');
+        } finally {
+            setLoading(false);
+        }
     };
 
-    const handleToggleChecked = (id) => {
-        // UI-only toggle
-        const updatedItems = items.map(item =>
-            item.id === id ? { ...item, is_checked: !item.is_checked } : item
-        );
-        setItems(updatedItems);
-        organizeByCategory(updatedItems);
+    const handleToggleChecked = async (id) => {
+        const item = items.find(i => i.id === id);
+        try {
+            const response = await api.put(`/shopping-list/${id}`, {
+                is_checked: !item.is_checked
+            });
+            if (response.data.success) {
+                setItems(items.map(i => i.id === id ? response.data.data : i));
+            }
+        } catch (error) {
+            toast.error('Failed to update item');
+        }
     };
 
-    const handleDeleteItem = (id) => {
-        // UI-only delete
-        const updatedItems = items.filter(item => item.id !== id);
-        setItems(updatedItems);
-        organizeByCategory(updatedItems);
-        toast.success('Item removed');
+    const handleAddItem = async (e) => {
+        e.preventDefault();
+        if (!newItem.ingredient_name.trim()) return;
+
+        try {
+            const response = await api.post('/shopping-list', {
+                ...newItem,
+                quantity: parseFloat(newItem.quantity) || 1
+            });
+            if (response.data.success) {
+                setItems([response.data.data, ...items]);
+                setNewItem({ ingredient_name: '', quantity: '', unit: '', category: 'Other' });
+                setShowAddModal(false);
+                toast.success('Item added');
+            }
+        } catch (error) {
+            toast.error('Failed to add item');
+        }
     };
 
-    const handleClearChecked = () => {
+    const handleDeleteItem = async (id) => {
+        try {
+            const response = await api.delete(`/shopping-list/${id}`);
+            if (response.data.success) {
+                setItems(items.filter(i => i.id !== id));
+                toast.success('Item removed');
+            }
+        } catch (error) {
+            toast.error('Failed to remove item');
+        }
+    };
+
+    const handleClearChecked = async () => {
         if (!confirm('Remove all checked items?')) return;
-
-        // UI-only clear
-        const updatedItems = items.filter(item => !item.is_checked);
-        setItems(updatedItems);
-        organizeByCategory(updatedItems);
-        toast.success('Checked items cleared');
+        try {
+            const response = await api.delete('/shopping-list/checked');
+            if (response.data.success) {
+                setItems(items.filter(i => !i.is_checked));
+                toast.success('Checked items cleared');
+            }
+        } catch (error) {
+            toast.error('Failed to clear items');
+        }
     };
 
-    const handleAddToPantry = () => {
-        const checkedCount = items.filter(item => item.is_checked).length;
-        if (checkedCount === 0) {
+    const handleAddToPantry = async () => {
+        const checkedItems = items.filter(item => item.is_checked);
+        if (checkedItems.length === 0) {
             toast.error('No items checked');
             return;
         }
 
-        if (!confirm(`Add ${checkedCount} checked items to pantry?`)) return;
+        if (!confirm(`Add ${checkedItems.length} items to your pantry?`)) return;
 
-        // UI-only add to pantry
-        const updatedItems = items.filter(item => !item.is_checked);
-        setItems(updatedItems);
-        organizeByCategory(updatedItems);
-        toast.success('Items added to pantry');
+        try {
+            // Add items to pantry
+            await Promise.all(checkedItems.map(item => 
+                api.post('/pantry', {
+                    name: item.ingredient_name,
+                    quantity: item.quantity,
+                    unit: item.unit,
+                    category: item.category
+                })
+            ));
+
+            // Clear checked items from shopping list
+            await api.delete('/shopping-list/checked');
+            setItems(items.filter(i => !i.is_checked));
+            toast.success('Items added to pantry!');
+        } catch (error) {
+            toast.error('Failed to move items to pantry');
+        }
     };
 
-    const checkedCount = items.filter(item => item.is_checked).length;
-    const totalCount = items.length;
+    const groupedItems = items.reduce((acc, item) => {
+        const category = item.category || 'Other';
+        if (!acc[category]) acc[category] = [];
+        acc[category].push(item);
+        return acc;
+    }, {});
 
     return (
         <div className="min-h-screen bg-gray-50">
@@ -84,75 +134,92 @@ const ShoppingList = () => {
 
             <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
                 {/* Header */}
-                <div className="mb-6">
-                    <h1 className="text-3xl font-bold text-gray-900">Shopping List</h1>
-                    <p className="text-gray-600 mt-1">
-                        {totalCount > 0 ? `${checkedCount} of ${totalCount} items checked` : 'Your shopping list is empty'}
-                    </p>
-                </div>
-
-                {/* Actions */}
-                {totalCount > 0 && (
-                    <div className="flex flex-wrap gap-3 mb-6">
+                <div className="flex items-center justify-between mb-8">
+                    <div>
+                        <h1 className="text-3xl font-bold text-gray-900">Shopping List</h1>
+                        <p className="text-gray-600 mt-1">Manage your grocery items</p>
+                    </div>
+                    <div className="flex gap-2">
+                        <button
+                            onClick={handleAddToPantry}
+                            className="flex items-center gap-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 px-4 py-2 rounded-lg font-medium transition-colors border border-emerald-200"
+                        >
+                            <Plus className="w-4 h-4" />
+                            Add to Pantry
+                        </button>
                         <button
                             onClick={() => setShowAddModal(true)}
-                            className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2.5 rounded-lg font-medium transition-colors"
+                            className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-lg font-medium transition-colors"
                         >
-                            <Plus className="w-5 h-5" />
+                            <Plus className="w-4 h-4" />
                             Add Item
                         </button>
-                        {checkedCount > 0 && (
-                            <>
-                                <button
-                                    onClick={handleAddToPantry}
-                                    className="flex items-center gap-2 bg-blue-500 hover:bg-blue-600 text-white px-4 py-2.5 rounded-lg font-medium transition-colors"
-                                >
-                                    <ShoppingCart className="w-5 h-5" />
-                                    Add to Pantry ({checkedCount})
-                                </button>
-                                <button
-                                    onClick={handleClearChecked}
-                                    className="flex items-center gap-2 border border-gray-300 text-gray-700 hover:bg-gray-50 px-4 py-2.5 rounded-lg font-medium transition-colors"
-                                >
-                                    <Trash2 className="w-5 h-5" />
-                                    Clear Checked
-                                </button>
-                            </>
-                        )}
                     </div>
-                )}
+                </div>
 
-                {/* Shopping List */}
-                {totalCount > 0 ? (
-                    <div className="space-y-6">
+                {loading ? (
+                    <div className="flex flex-col items-center justify-center py-20 bg-white rounded-xl border border-gray-200">
+                        <Loader2 className="w-10 h-10 text-emerald-500 animate-spin mb-4" />
+                        <p className="text-gray-500">Loading your shopping list...</p>
+                    </div>
+                ) : items.length > 0 ? (
+                    <div className="flex flex-col gap-6">
                         {Object.entries(groupedItems).map(([category, categoryItems]) => (
-                            <div key={category} className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-                                <div className="bg-gray-50 px-6 py-3 border-b border-gray-200">
-                                    <h2 className="font-semibold text-gray-900">{category}</h2>
+                            <div key={category} className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
+                                <div className="px-6 py-3 bg-gray-50 border-b border-gray-100 flex items-center justify-between">
+                                    <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wider">{category}</h3>
+                                    <span className="text-xs font-medium text-gray-400">{categoryItems.length} items</span>
                                 </div>
                                 <div className="divide-y divide-gray-100">
                                     {categoryItems.map(item => (
-                                        <ShoppingListItem
-                                            key={item.id}
-                                            item={item}
-                                            onToggle={handleToggleChecked}
-                                            onDelete={handleDeleteItem}
-                                        />
+                                        <div key={item.id} className="px-6 py-4 flex items-center gap-4 hover:bg-gray-50 transition-colors group">
+                                            <button 
+                                                onClick={() => handleToggleChecked(item.id)}
+                                                className={`flex-shrink-0 transition-colors ${item.is_checked ? 'text-emerald-500' : 'text-gray-300'}`}
+                                            >
+                                                {item.is_checked ? <CheckCircle2 className="w-6 h-6" /> : <Circle className="w-6 h-6" />}
+                                            </button>
+                                            <div className="flex-1">
+                                                <p className={`text-sm font-medium ${item.is_checked ? 'text-gray-400 line-through' : 'text-gray-900'}`}>
+                                                    {item.ingredient_name}
+                                                </p>
+                                                <p className="text-xs text-gray-500">
+                                                    {item.quantity} {item.unit}
+                                                </p>
+                                            </div>
+                                            <button 
+                                                onClick={() => handleDeleteItem(item.id)}
+                                                className="opacity-0 group-hover:opacity-100 p-2 text-gray-400 hover:text-red-600 transition-all"
+                                            >
+                                                <Trash2 className="w-4 h-4" />
+                                            </button>
+                                        </div>
                                     ))}
                                 </div>
                             </div>
                         ))}
+
+                        <div className="flex justify-center mt-4">
+                            <button 
+                                onClick={handleClearChecked}
+                                className="text-sm font-medium text-gray-500 hover:text-red-600 transition-colors"
+                            >
+                                Clear all checked items
+                            </button>
+                        </div>
                     </div>
                 ) : (
-                    <div className="bg-white rounded-xl border border-gray-200 p-12 text-center">
-                        <ShoppingCart className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-                        <p className="text-gray-500 mb-4">Your shopping list is empty</p>
+                    <div className="bg-white rounded-xl border border-gray-200 p-12 text-center shadow-sm">
+                        <div className="w-16 h-16 bg-emerald-50 rounded-full flex items-center justify-center mx-auto mb-4">
+                            <ShoppingCart className="w-8 h-8 text-emerald-500" />
+                        </div>
+                        <h3 className="text-lg font-bold text-gray-900">Your list is empty</h3>
+                        <p className="text-gray-500 mt-1 mb-6">Start adding items for your next grocery run</p>
                         <button
                             onClick={() => setShowAddModal(true)}
-                            className="inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-6 py-2.5 rounded-lg font-medium transition-colors"
+                            className="bg-emerald-500 hover:bg-emerald-600 text-white px-6 py-2 rounded-lg font-medium transition-colors"
                         >
-                            <Plus className="w-5 h-5" />
-                            Add First Item
+                            Add Your First Item
                         </button>
                     </div>
                 )}
@@ -160,172 +227,78 @@ const ShoppingList = () => {
 
             {/* Add Item Modal */}
             {showAddModal && (
-                <AddItemModal
-                    onClose={() => setShowAddModal(false)}
-                    onSuccess={(newItem) => {
-                        // Add to local state
-                        const updatedItems = [...items, newItem];
-                        setItems(updatedItems);
-                        organizeByCategory(updatedItems);
-                        setShowAddModal(false);
-                    }}
-                />
-            )}
-        </div>
-    );
-};
-
-const ShoppingListItem = ({ item, onToggle, onDelete }) => {
-    return (
-        <div className="flex items-center gap-4 px-6 py-4 hover:bg-gray-50 transition-colors group">
-            <button
-                onClick={() => onToggle(item.id)}
-                className="shrink-0"
-            >
-                <div className={`w-6 h-6 rounded border-2 flex items-center justify-center transition-all ${item.is_checked
-                    ? 'bg-emerald-500 border-emerald-500'
-                    : 'border-gray-300 hover:border-emerald-500'
-                    }`}>
-                    {item.is_checked && <Check className="w-4 h-4 text-white" />}
-                </div>
-            </button>
-
-            <div className="flex-1 min-w-0">
-                <p className={`font-medium ${item.is_checked ? 'line-through text-gray-400' : 'text-gray-900'}`}>
-                    {item.ingredient_name}
-                </p>
-                <p className={`text-sm ${item.is_checked ? 'text-gray-400' : 'text-gray-600'}`}>
-                    {item.quantity} {item.unit}
-                    {item.from_meal_plan && (
-                        <span className="ml-2 text-xs text-emerald-600">• From meal plan</span>
-                    )}
-                </p>
-            </div>
-
-            <button
-                onClick={() => onDelete(item.id)}
-                className="shrink-0 p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors opacity-0 group-hover:opacity-100"
-            >
-                <X className="w-5 h-5" />
-            </button>
-        </div>
-    );
-};
-
-const AddItemModal = ({ onClose, onSuccess }) => {
-    const [formData, setFormData] = useState({
-        ingredient_name: '',
-        quantity: '',
-        unit: 'pieces',
-        category: 'Other'
-    });
-    const [loading, setLoading] = useState(false);
-
-    const handleSubmit = (e) => {
-        e.preventDefault();
-
-        // UI-only add
-        const newItem = {
-            id: Date.now(),
-            ingredient_name: formData.ingredient_name,
-            quantity: parseFloat(formData.quantity),
-            unit: formData.unit,
-            category: formData.category,
-            is_checked: false,
-            from_meal_plan: false,
-            created_at: new Date().toISOString()
-        };
-
-        toast.success('Item added to shopping list');
-        onSuccess(newItem);
-        onClose();
-    };
-
-    return (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-xl max-w-md w-full p-6">
-                <div className="flex items-center justify-between mb-6">
-                    <h2 className="text-xl font-bold text-gray-900">Add Item</h2>
-                    <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
-                        <X className="w-6 h-6" />
-                    </button>
-                </div>
-
-                <form onSubmit={handleSubmit} className="space-y-4">
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Item Name</label>
-                        <input
-                            type="text"
-                            value={formData.ingredient_name}
-                            onChange={(e) => setFormData({ ...formData, ingredient_name: e.target.value })}
-                            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
-                            required
-                        />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                        <div>
-                            <label className="block text-sm font-medium text-gray-700 mb-2">Quantity</label>
-                            <input
-                                type="number"
-                                step="0.01"
-                                value={formData.quantity}
-                                onChange={(e) => setFormData({ ...formData, quantity: e.target.value })}
-                                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
-                                required
-                            />
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+                        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-emerald-50">
+                            <h3 className="text-lg font-bold text-gray-900">Add Item</h3>
+                            <button onClick={() => setShowAddModal(false)} className="p-2 hover:bg-emerald-100 rounded-full transition-colors">
+                                <X className="w-5 h-5 text-emerald-600" />
+                            </button>
                         </div>
 
-                        <div>
-                            <label className="block text-sm font-medium text-gray-700 mb-2">Unit</label>
-                            <select
-                                value={formData.unit}
-                                onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
-                                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                        <form onSubmit={handleAddItem} className="p-6 flex flex-col gap-4">
+                            <div>
+                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Item Name</label>
+                                <input
+                                    autoFocus
+                                    required
+                                    type="text"
+                                    value={newItem.ingredient_name}
+                                    onChange={(e) => setNewItem({ ...newItem, ingredient_name: e.target.value })}
+                                    className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
+                                    placeholder="e.g. Milk"
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Quantity</label>
+                                    <input
+                                        required
+                                        type="number"
+                                        step="0.1"
+                                        value={newItem.quantity}
+                                        onChange={(e) => setNewItem({ ...newItem, quantity: e.target.value })}
+                                        className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
+                                        placeholder="1"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Unit</label>
+                                    <input
+                                        required
+                                        type="text"
+                                        value={newItem.unit}
+                                        onChange={(e) => setNewItem({ ...newItem, unit: e.target.value })}
+                                        className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
+                                        placeholder="ltr"
+                                    />
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Category</label>
+                                <select
+                                    value={newItem.category}
+                                    onChange={(e) => setNewItem({ ...newItem, category: e.target.value })}
+                                    className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
+                                >
+                                    {CATEGORIES.map(cat => (
+                                        <option key={cat} value={cat}>{cat}</option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <button
+                                type="submit"
+                                className="w-full mt-2 bg-emerald-500 hover:bg-emerald-600 text-white py-3 rounded-lg font-bold transition-colors"
                             >
-                                <option value="pieces">Pieces</option>
-                                <option value="kg">Kilograms</option>
-                                <option value="g">Grams</option>
-                                <option value="l">Liters</option>
-                                <option value="ml">Milliliters</option>
-                                <option value="cups">Cups</option>
-                                <option value="tbsp">Tablespoons</option>
-                                <option value="tsp">Teaspoons</option>
-                            </select>
-                        </div>
+                                Add to List
+                            </button>
+                        </form>
                     </div>
-
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Category</label>
-                        <select
-                            value={formData.category}
-                            onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
-                        >
-                            {CATEGORIES.map(cat => (
-                                <option key={cat} value={cat}>{cat}</option>
-                            ))}
-                        </select>
-                    </div>
-
-                    <div className="flex gap-3 pt-4">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="flex-1 px-4 py-2.5 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 font-medium transition-colors"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            type="submit"
-                            disabled={loading}
-                            className="flex-1 px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50"
-                        >
-                            {loading ? 'Adding...' : 'Add Item'}
-                        </button>
-                    </div>
-                </form>
-            </div>
+                </div>
+            )}
         </div>
     );
 };

@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react';
-import { User, Lock, Trash2, Save } from 'lucide-react';
+import { User, Lock, Trash2, Save, Loader2, AlertCircle } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
-import { dummyUser, dummyPreferences } from '../data/dummyData';
+import api from '../services/api';
 
 const DIETARY_OPTIONS = ['Vegetarian', 'Vegan', 'Gluten-Free', 'Dairy-Free', 'Keto', 'Paleo'];
 const CUISINES = ['Any', 'Italian', 'Mexican', 'Indian', 'Chinese', 'Japanese', 'Thai', 'French', 'Mediterranean', 'American'];
@@ -13,6 +13,8 @@ const Settings = () => {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
     const [saving, setSaving] = useState(false);
+    const [pageLoading, setPageLoading] = useState(true);
+    const [pageError, setPageError] = useState(null);
 
     // Profile state
     const [profile, setProfile] = useState({
@@ -37,37 +39,81 @@ const Settings = () => {
     });
 
     useEffect(() => {
-        loadUserData();
+        fetchProfile();
     }, []);
 
-    const loadUserData = () => {
-        setProfile({
-            name: dummyUser.name,
-            email: dummyUser.email
-        });
-
-        setPreferences({
-            dietary_restrictions: dummyPreferences.dietary_restrictions || [],
-            allergies: dummyPreferences.allergies || [],
-            preferred_cuisines: dummyPreferences.preferred_cuisines || [],
-            default_servings: dummyPreferences.default_servings || 4,
-            measurement_unit: dummyPreferences.measurement_unit || 'metric'
-        });
+    const safeParseJson = (value, fallback = []) => {
+        if (Array.isArray(value)) return value;
+        try {
+            return JSON.parse(value || '[]');
+        } catch {
+            return fallback;
+        }
     };
 
-    const handleProfileUpdate = (e) => {
+    const fetchProfile = async () => {
+        setPageLoading(true);
+        setPageError(null);
+        try {
+            const response = await api.get('/users/profile');
+            const data = response.data.data;
+            setProfile(data.user || {});
+
+            const rawPref = data.preference;
+            if (rawPref) {
+                setPreferences({
+                    dietary_restrictions: safeParseJson(rawPref.dietary_restrictions),
+                    allergies: safeParseJson(rawPref.allergies),
+                    preferred_cuisines: safeParseJson(rawPref.preferred_cuisines),
+                    default_servings: rawPref.default_servings || 4,
+                    measurement_unit: rawPref.measurement_unit || 'metric'
+                });
+            }
+        } catch (error) {
+            console.error('Failed to fetch profile', error);
+            setPageError(error.response?.data?.message || 'Failed to load settings');
+        } finally {
+            setPageLoading(false);
+        }
+    };
+
+    const handleProfileSubmit = async (e) => {
         e.preventDefault();
-        // UI-only update
-        toast.success('Profile updated successfully');
+        setSaving(true);
+        try {
+            const response = await api.put('/users/profile', profile);
+            if (response.data.success) {
+                toast.success('Profile updated successfully');
+            }
+        } catch (error) {
+            toast.error('Failed to update profile');
+        } finally {
+            setSaving(false);
+        }
     };
 
-    const handlePreferencesUpdate = (e) => {
+    const handlePreferencesSubmit = async (e) => {
         e.preventDefault();
-        // UI-only update
-        toast.success('Preferences updated successfully');
+        setSaving(true);
+        try {
+            const payload = {
+                ...preferences,
+                dietary_restrictions: JSON.stringify(preferences.dietary_restrictions),
+                allergies: JSON.stringify(preferences.allergies),
+                preferred_cuisines: JSON.stringify(preferences.preferred_cuisines)
+            };
+            const response = await api.put('/users/preferences', payload);
+            if (response.data.success) {
+                toast.success('Preferences updated successfully');
+            }
+        } catch (error) {
+            toast.error('Failed to update preferences');
+        } finally {
+            setSaving(false);
+        }
     };
 
-    const handlePasswordChange = (e) => {
+    const handlePasswordChange = async (e) => {
         e.preventDefault();
 
         if (passwordData.newPassword !== passwordData.confirmPassword) {
@@ -80,12 +126,25 @@ const Settings = () => {
             return;
         }
 
-        // UI-only password change
-        toast.success('Password changed successfully');
-        setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
+        setSaving(true);
+        try {
+            const response = await api.post('/auth/change-password', {
+                currentPassword: passwordData.currentPassword,
+                newPassword: passwordData.newPassword
+            });
+
+            if (response.data.success) {
+                toast.success('Password changed successfully');
+                setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
+            }
+        } catch (error) {
+            toast.error(error.response?.data?.message || 'Failed to change password');
+        } finally {
+            setSaving(false);
+        }
     };
 
-    const handleDeleteAccount = () => {
+    const handleDeleteAccount = async () => {
         if (!confirm('Are you sure you want to delete your account? This action cannot be undone.')) {
             return;
         }
@@ -96,10 +155,14 @@ const Settings = () => {
             return;
         }
 
-        // UI-only delete
-        toast.success('Account deleted successfully');
-        logout();
-        navigate('/login');
+        try {
+            await api.delete('/users/account');
+            toast.success('Account deleted successfully');
+            logout();
+            navigate('/login');
+        } catch (error) {
+            toast.error(error.response?.data?.message || 'Failed to delete account');
+        }
     };
 
     const toggleDietary = (option) => {
@@ -131,6 +194,34 @@ const Settings = () => {
                     <p className="text-gray-600 mt-1">Manage your account and preferences</p>
                 </div>
 
+                {/* Loading */}
+                {pageLoading && (
+                    <div className="flex flex-col items-center justify-center py-20 bg-white rounded-xl border border-gray-200">
+                        <Loader2 className="w-10 h-10 text-emerald-500 animate-spin mb-4" />
+                        <p className="text-gray-500">Loading settings...</p>
+                    </div>
+                )}
+
+                {/* Error */}
+                {pageError && (
+                    <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
+                        <div className="flex items-start gap-3">
+                            <AlertCircle className="w-5 h-5 text-red-600 mt-0.5" />
+                            <div>
+                                <h3 className="font-medium text-red-900">Error loading settings</h3>
+                                <p className="text-sm text-red-700 mt-1">{pageError}</p>
+                                <button
+                                    onClick={fetchProfile}
+                                    className="mt-2 text-sm font-medium text-red-700 hover:text-red-800 underline"
+                                >
+                                    Try again
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {!pageLoading && !pageError && (
                 <div className="space-y-6">
                     {/* Profile Section */}
                     <div className="bg-white rounded-xl border border-gray-200 p-6">
@@ -141,13 +232,13 @@ const Settings = () => {
                             <h2 className="text-xl font-semibold text-gray-900">Profile Information</h2>
                         </div>
 
-                        <form onSubmit={handleProfileUpdate} className="space-y-4">
+                        <form onSubmit={handleProfileSubmit} className="space-y-4">
                             <div>
                                 <label className="block text-sm font-medium text-gray-700 mb-2">Name</label>
                                 <input
                                     type="text"
                                     value={profile.name}
-                                    // onChange={(e) => setProfile({ ...profile, name: e.target.value })}
+                                    onChange={(e) => setProfile({ ...profile, name: e.target.value })}
                                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
                                     required
                                 />
@@ -159,9 +250,7 @@ const Settings = () => {
                                     type="email"
                                     value={profile.email}
                                     disabled
-                                    onChange={(e) => setProfile({ ...profile, email: e.target.value })}
-                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
-                                    required
+                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-100 text-gray-500 outline-none cursor-not-allowed"
                                 />
                             </div>
 
@@ -237,7 +326,7 @@ const Settings = () => {
                     <div className="bg-white rounded-xl border border-gray-200 p-6">
                         <h2 className="text-xl font-semibold text-gray-900 mb-6">Dietary Preferences</h2>
 
-                        <form onSubmit={handlePreferencesUpdate} className="space-y-6">
+                        <form onSubmit={handlePreferencesSubmit} className="space-y-6">
                             {/* Dietary Restrictions */}
                             <div>
                                 <label className="block text-sm font-medium text-gray-700 mb-3">Dietary Restrictions</label>
@@ -373,6 +462,7 @@ const Settings = () => {
                         </button>
                     </div>
                 </div>
+                )}
             </div>
         </div>
     );

@@ -1,63 +1,82 @@
 import { useState, useEffect } from 'react';
-import { Calendar as CalendarIcon, Plus, X, ChefHat } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Trash2, Calendar, Loader2, ChefHat, X, Clock, Users, Search } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import toast from 'react-hot-toast';
-import { format, startOfWeek, addDays } from 'date-fns';
-import { dummyMealPlans, dummyRecipes } from '../data/dummyData';
+import { format, addDays, startOfWeek, isSameDay } from 'date-fns';
+import api from '../services/api';
 
-const MEAL_TYPES = ['breakfast', 'lunch', 'dinner'];
-const DAYS_OF_WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MEAL_TYPES = ['Breakfast', 'Lunch', 'Dinner', 'Snacks'];
 
 const MealPlanner = () => {
-    const [weekStart, setWeekStart] = useState(startOfWeek(new Date()));
-    const [mealPlan, setMealPlan] = useState({});
+    const [weekStart, setWeekStart] = useState(startOfWeek(new Date(), { weekStartsOn: 1 }));
+    const [mealPlans, setMealPlans] = useState([]);
     const [recipes, setRecipes] = useState([]);
+    const [loading, setLoading] = useState(true);
     const [showAddModal, setShowAddModal] = useState(false);
     const [selectedSlot, setSelectedSlot] = useState(null);
+    const [searchQuery, setSearchQuery] = useState('');
 
     useEffect(() => {
-        loadMealPlan();
-        setRecipes(dummyRecipes);
-    }, [weekStart]);
+        fetchData();
+    }, []);
 
-    const loadMealPlan = () => {
-        // Organize dummy meals by date and meal type
-        const organized = {};
-        dummyMealPlans.forEach(meal => {
-            const dateKey = meal.meal_date;
-            if (!organized[dateKey]) {
-                organized[dateKey] = {};
-            }
-            organized[dateKey][meal.meal_type] = meal;
-        });
-        setMealPlan(organized);
+    const fetchData = async () => {
+        try {
+            setLoading(true);
+            const [plansRes, recipesRes] = await Promise.all([
+                api.get('/meal-plans'),
+                api.get('/recipes')
+            ]);
+            
+            if (plansRes.data.success) setMealPlans(plansRes.data.data);
+            if (recipesRes.data.success) setRecipes(recipesRes.data.data);
+        } catch (error) {
+            toast.error('Failed to load meal planner data');
+        } finally {
+            setLoading(false);
+        }
     };
 
-    const handleAddMeal = (date, mealType) => {
-        setSelectedSlot({ date, mealType });
-        setShowAddModal(true);
-    };
-
-    const handleRemoveMeal = (mealId) => {
+    const handleDeleteMeal = async (id) => {
         if (!confirm('Remove this meal from your plan?')) return;
+        try {
+            const response = await api.delete(`/meal-plans/${id}`);
+            if (response.data.success) {
+                setMealPlans(mealPlans.filter(plan => plan.id !== id));
+                toast.success('Meal removed');
+            }
+        } catch (error) {
+            toast.error('Failed to remove meal');
+        }
+    };
 
-        // UI-only remove
-        const updatedPlan = { ...mealPlan };
-        Object.keys(updatedPlan).forEach(date => {
-            Object.keys(updatedPlan[date]).forEach(type => {
-                if (updatedPlan[date][type].id === mealId) {
-                    delete updatedPlan[date][type];
-                }
+    const handleAddMeal = async (recipeId) => {
+        try {
+            const response = await api.post('/meal-plans', {
+                recipe_id: recipeId,
+                meal_date: format(selectedSlot.date, 'yyyy-MM-dd'),
+                meal_type: selectedSlot.mealType
             });
-        });
-        setMealPlan(updatedPlan);
-        toast.success('Meal removed');
+
+            if (response.data.success) {
+                // The backend returns the new meal with recipe_name joined
+                setMealPlans([...mealPlans, response.data.data]);
+                toast.success('Meal added to plan');
+                setShowAddModal(false);
+                setSelectedSlot(null);
+            }
+        } catch (error) {
+            toast.error('Failed to add meal');
+        }
     };
 
-    const getDayMeals = (dayIndex) => {
-        const date = format(addDays(weekStart, dayIndex), 'yyyy-MM-dd');
-        return mealPlan[date] || {};
+    const getMealsForDateAndType = (date, type) => {
+        return mealPlans.filter(meal => 
+            isSameDay(new Date(meal.meal_date), date) && meal.meal_type === type
+        );
     };
+
+    const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
 
     return (
         <div className="min-h-screen bg-gray-50">
@@ -65,267 +84,162 @@ const MealPlanner = () => {
 
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
                 {/* Header */}
-                <div className="flex items-center justify-between mb-6">
+                <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
                     <div>
                         <h1 className="text-3xl font-bold text-gray-900">Meal Planner</h1>
-                        <p className="text-gray-600 mt-1">Plan your weekly meals</p>
+                        <p className="text-gray-600 mt-1">Plan your weekly meals and stay organized</p>
                     </div>
 
-                    {/* Week Navigation */}
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2 bg-white p-1 rounded-lg border border-gray-200">
                         <button
                             onClick={() => setWeekStart(addDays(weekStart, -7))}
-                            className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 font-medium transition-colors"
+                            className="p-2 hover:bg-gray-50 rounded-md transition-colors"
                         >
-                            Previous Week
+                            <ChevronLeft className="w-5 h-5 text-gray-600" />
                         </button>
-                        <button
-                            onClick={() => setWeekStart(startOfWeek(new Date()))}
-                            className="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg font-medium transition-colors"
-                        >
-                            This Week
-                        </button>
+                        <div className="px-4 py-1.5 text-sm font-medium text-gray-900 min-w-[200px] text-center">
+                            {format(days[0], 'MMM d')} - {format(days[6], 'MMM d, yyyy')}
+                        </div>
                         <button
                             onClick={() => setWeekStart(addDays(weekStart, 7))}
-                            className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 font-medium transition-colors"
+                            className="p-2 hover:bg-gray-50 rounded-md transition-colors"
                         >
-                            Next Week
+                            <ChevronRight className="w-5 h-5 text-gray-600" />
                         </button>
                     </div>
                 </div>
 
-                {/* Week Display */}
-                <div className="bg-white rounded-lg border border-gray-200 p-4 mb-6">
-                    <div className="text-center">
-                        <p className="text-sm text-gray-600">Week of</p>
-                        <p className="text-lg font-semibold text-gray-900">
-                            {format(weekStart, 'MMMM d')} - {format(addDays(weekStart, 6), 'MMMM d, yyyy')}
-                        </p>
+                {loading ? (
+                    <div className="flex flex-col items-center justify-center py-20 bg-white rounded-xl border border-gray-200">
+                        <Loader2 className="w-10 h-10 text-emerald-500 animate-spin mb-4" />
+                        <p className="text-gray-500">Loading your meal plan...</p>
                     </div>
-                </div>
+                ) : (
+                    <div className="grid grid-cols-1 lg:grid-cols-7 gap-4">
+                        {days.map((day) => (
+                            <div key={day.toString()} className="flex flex-col gap-4">
+                                <div className={`p-3 rounded-lg text-center ${isSameDay(day, new Date()) ? 'bg-emerald-50 border border-emerald-200' : 'bg-white border border-gray-200'}`}>
+                                    <p className={`text-xs font-bold uppercase tracking-wider ${isSameDay(day, new Date()) ? 'text-emerald-600' : 'text-gray-500'}`}>
+                                        {format(day, 'EEE')}
+                                    </p>
+                                    <p className={`text-lg font-bold ${isSameDay(day, new Date()) ? 'text-emerald-900' : 'text-gray-900'}`}>
+                                        {format(day, 'd')}
+                                    </p>
+                                </div>
 
-                {/* Calendar Grid */}
-                <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-                    {/* Header Row */}
-                    <div className="grid grid-cols-8 border-b border-gray-200 bg-gray-50">
-                        <div className="p-4 font-semibold text-gray-700 border-r border-gray-200">
-                            Meal
-                        </div>
-                        {DAYS_OF_WEEK.map((day, index) => (
-                            <div key={day} className="p-4 text-center border-r border-gray-200 last:border-r-0">
-                                <div className="font-semibold text-gray-900">{day}</div>
-                                <div className="text-sm text-gray-500">
-                                    {format(addDays(weekStart, index), 'MMM d')}
+                                <div className="flex flex-col gap-3">
+                                    {MEAL_TYPES.map(type => (
+                                        <div key={type} className="bg-white rounded-lg border border-gray-200 overflow-hidden group">
+                                            <div className="px-3 py-1.5 bg-gray-50 border-b border-gray-100 flex items-center justify-between">
+                                                <span className="text-[10px] font-bold uppercase tracking-tight text-gray-400">{type}</span>
+                                                <button 
+                                                    onClick={() => {
+                                                        setSelectedSlot({ date: day, mealType: type });
+                                                        setShowAddModal(true);
+                                                    }}
+                                                    className="opacity-0 group-hover:opacity-100 p-0.5 hover:bg-emerald-50 rounded transition-all"
+                                                >
+                                                    <Plus className="w-3.5 h-3.5 text-emerald-600" />
+                                                </button>
+                                            </div>
+                                            <div className="p-2 min-h-[60px] flex flex-col gap-2">
+                                                {getMealsForDateAndType(day, type).map(meal => (
+                                                    <div key={meal.id} className="bg-emerald-50/50 rounded-md p-2 border border-emerald-100 group/item relative">
+                                                        <p className="text-xs font-medium text-gray-900 pr-4 leading-tight">{meal.recipe_name}</p>
+                                                        <button
+                                                            onClick={() => handleDeleteMeal(meal.id)}
+                                                            className="absolute top-1 right-1 opacity-0 group-hover/item:opacity-100 p-0.5 hover:text-red-600 transition-all"
+                                                        >
+                                                            <X className="w-3 h-3" />
+                                                        </button>
+                                                    </div>
+                                                ))}
+                                                {getMealsForDateAndType(day, type).length === 0 && (
+                                                    <button 
+                                                        onClick={() => {
+                                                            setSelectedSlot({ date: day, mealType: type });
+                                                            setShowAddModal(true);
+                                                        }}
+                                                        className="h-full flex items-center justify-center border-2 border-dashed border-gray-100 rounded-md hover:border-emerald-200 hover:bg-emerald-50/30 transition-all py-4"
+                                                    >
+                                                        <Plus className="w-4 h-4 text-gray-300" />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    ))}
                                 </div>
                             </div>
                         ))}
                     </div>
-
-                    {/* Meal Rows */}
-                    {MEAL_TYPES.map(mealType => (
-                        <div key={mealType} className="grid grid-cols-8 border-b border-gray-200 last:border-b-0">
-                            <div className="p-4 font-medium text-gray-700 capitalize border-r border-gray-200 bg-gray-50">
-                                {mealType}
-                            </div>
-                            {DAYS_OF_WEEK.map((_, dayIndex) => {
-                                const date = format(addDays(weekStart, dayIndex), 'yyyy-MM-dd');
-                                const dayMeals = getDayMeals(dayIndex);
-                                const meal = dayMeals[mealType];
-
-                                return (
-                                    <div
-                                        key={dayIndex}
-                                        className="p-3 border-r border-gray-200 last:border-r-0 min-h-[100px] hover:bg-gray-50 transition-colors"
-                                    >
-                                        {meal ? (
-                                            <div className="relative group">
-                                                <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3">
-                                                    <p className="text-sm font-medium text-emerald-900 line-clamp-2">
-                                                        {meal.recipe_name}
-                                                    </p>
-                                                    <button
-                                                        onClick={() => handleRemoveMeal(meal.id)}
-                                                        className="absolute top-1 right-1 p-1 bg-white rounded hover:bg-red-50 text-gray-400 hover:text-red-600 opacity-0 group-hover:opacity-100 transition-opacity"
-                                                    >
-                                                        <X className="w-4 h-4" />
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        ) : (
-                                            <button
-                                                onClick={() => handleAddMeal(date, mealType)}
-                                                className="w-full h-full flex items-center justify-center text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors group"
-                                            >
-                                                <Plus className="w-6 h-6" />
-                                            </button>
-                                        )}
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    ))}
-                </div>
-
-                {/* Stats */}
-                <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="bg-white rounded-lg border border-gray-200 p-4">
-                        <p className="text-sm text-gray-600">Meals Planned</p>
-                        <p className="text-2xl font-bold text-gray-900">
-                            {Object.values(mealPlan).reduce((acc, day) => acc + Object.keys(day).length, 0)}
-                        </p>
-                    </div>
-                    <div className="bg-white rounded-lg border border-gray-200 p-4">
-                        <p className="text-sm text-gray-600">Total Recipes</p>
-                        <p className="text-2xl font-bold text-gray-900">{recipes.length}</p>
-                    </div>
-                    <div className="bg-white rounded-lg border border-gray-200 p-4">
-                        <p className="text-sm text-gray-600">This Week</p>
-                        <p className="text-2xl font-bold text-gray-900">
-                            {format(weekStart, 'MMM d')} - {format(addDays(weekStart, 6), 'MMM d')}
-                        </p>
-                    </div>
-                </div>
+                )}
             </div>
 
             {/* Add Meal Modal */}
-            {showAddModal && selectedSlot && (
-                <AddMealModal
-                    date={selectedSlot.date}
-                    mealType={selectedSlot.mealType}
-                    recipes={recipes}
-                    onClose={() => {
-                        setShowAddModal(false);
-                        setSelectedSlot(null);
-                    }}
-                    onSuccess={(newMeal) => {
-                        // Add to local state
-                        const updatedPlan = { ...mealPlan };
-                        const date = selectedSlot.date;
-                        if (!updatedPlan[date]) {
-                            updatedPlan[date] = {};
-                        }
-                        updatedPlan[date][selectedSlot.mealType] = newMeal;
-                        setMealPlan(updatedPlan);
-                        setShowAddModal(false);
-                        setSelectedSlot(null);
-                    }}
-                />
-            )}
-        </div>
-    );
-};
-
-const AddMealModal = ({ date, mealType, recipes, onClose, onSuccess }) => {
-    const [selectedRecipe, setSelectedRecipe] = useState('');
-    const [loading, setLoading] = useState(false);
-    const [searchQuery, setSearchQuery] = useState('');
-
-    const filteredRecipes = recipes.filter(recipe =>
-        recipe.name.toLowerCase().includes(searchQuery.toLowerCase())
-    );
-
-    const handleSubmit = (e) => {
-        e.preventDefault();
-        if (!selectedRecipe) {
-            toast.error('Please select a recipe');
-            return;
-        }
-
-        // UI-only add
-        const recipe = recipes.find(r => r.id == selectedRecipe);
-        const newMeal = {
-            id: Date.now(),
-            recipe_id: selectedRecipe,
-            recipe_name: recipe.name,
-            meal_date: date,
-            meal_type: mealType,
-            created_at: new Date().toISOString()
-        };
-
-        toast.success('Meal added to plan');
-        onSuccess(newMeal);
-    };
-
-    return (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-xl max-w-md w-full p-6">
-                <div className="flex items-center justify-between mb-6">
-                    <div>
-                        <h2 className="text-xl font-bold text-gray-900">Add Meal</h2>
-                        <p className="text-sm text-gray-600 capitalize">
-                            {format(new Date(date), 'EEEE, MMM d')} - {mealType}
-                        </p>
-                    </div>
-                    <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
-                        <X className="w-6 h-6" />
-                    </button>
-                </div>
-
-                <form onSubmit={handleSubmit} className="space-y-4">
-                    {/* Search */}
-                    <div>
-                        <input
-                            type="text"
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Search recipes..."
-                            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
-                        />
-                    </div>
-
-                    {/* Recipe List */}
-                    <div className="max-h-64 overflow-y-auto space-y-2 custom-scrollbar">
-                        {filteredRecipes.length > 0 ? (
-                            filteredRecipes.map(recipe => (
-                                <label
-                                    key={recipe.id}
-                                    className={`flex items-center gap-3 p-3 border rounded-lg cursor-pointer transition-colors ${selectedRecipe === recipe.id
-                                        ? 'border-emerald-500 bg-emerald-50'
-                                        : 'border-gray-200 hover:bg-gray-50'
-                                        }`}
-                                >
-                                    <input
-                                        type="radio"
-                                        name="recipe"
-                                        value={recipe.id}
-                                        checked={selectedRecipe === recipe.id}
-                                        onChange={(e) => setSelectedRecipe(e.target.value)}
-                                        className="w-4 h-4 text-emerald-500 border-gray-300 focus:ring-emerald-500"
-                                    />
-                                    <div className="flex-1">
-                                        <p className="font-medium text-gray-900">{recipe.name}</p>
-                                        {recipe.cuisine_type && (
-                                            <p className="text-xs text-gray-500">{recipe.cuisine_type}</p>
-                                        )}
-                                    </div>
-                                </label>
-                            ))
-                        ) : (
-                            <div className="text-center py-8">
-                                <ChefHat className="w-12 h-12 text-gray-300 mx-auto mb-2" />
-                                <p className="text-gray-500">No recipes found</p>
+            {showAddModal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+                        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-emerald-50">
+                            <div>
+                                <h3 className="text-lg font-bold text-gray-900">Add to Plan</h3>
+                                <p className="text-xs text-emerald-700 font-medium">
+                                    {selectedSlot && `${format(selectedSlot.date, 'EEEE, MMM d')} • ${selectedSlot.mealType}`}
+                                </p>
                             </div>
-                        )}
-                    </div>
+                            <button onClick={() => setShowAddModal(false)} className="p-2 hover:bg-emerald-100 rounded-full transition-colors">
+                                <X className="w-5 h-5 text-emerald-600" />
+                            </button>
+                        </div>
 
-                    <div className="flex gap-3 pt-4">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="flex-1 px-4 py-2.5 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 font-medium transition-colors"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            type="submit"
-                            disabled={loading || !selectedRecipe}
-                            className="flex-1 px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50"
-                        >
-                            {loading ? 'Adding...' : 'Add Meal'}
-                        </button>
+                        <div className="p-6">
+                            <div className="relative mb-6">
+                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                                <input
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    placeholder="Search recipes..."
+                                    className="w-full pl-9 pr-4 py-2 text-sm border border-gray-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                                />
+                            </div>
+
+                            <div className="max-h-[300px] overflow-y-auto pr-2 flex flex-col gap-2">
+                                {recipes.filter(r => r.name.toLowerCase().includes(searchQuery.toLowerCase())).map(recipe => (
+                                    <button
+                                        key={recipe.id}
+                                        onClick={() => handleAddMeal(recipe.id)}
+                                        className="flex items-center gap-3 p-3 text-left border border-gray-100 rounded-xl hover:bg-emerald-50 hover:border-emerald-200 transition-all group"
+                                    >
+                                        <div className="w-10 h-10 rounded-lg bg-gray-100 flex items-center justify-center group-hover:bg-emerald-100">
+                                            <ChefHat className="w-5 h-5 text-gray-500 group-hover:text-emerald-600" />
+                                        </div>
+                                        <div className="flex-1">
+                                            <p className="text-sm font-bold text-gray-900">{recipe.name}</p>
+                                            <div className="flex items-center gap-2 mt-1">
+                                                <div className="flex items-center gap-1 text-[10px] text-gray-500">
+                                                    <Clock className="w-3 h-3" />
+                                                    {(recipe.prep_time || 0) + (recipe.cook_time || 0)}m
+                                                </div>
+                                                <div className="flex items-center gap-1 text-[10px] text-gray-500">
+                                                    <Users className="w-3 h-3" />
+                                                    {recipe.servings} servings
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <Plus className="w-4 h-4 text-gray-300 group-hover:text-emerald-600" />
+                                    </button>
+                                ))}
+                                {recipes.length === 0 && (
+                                    <div className="text-center py-8">
+                                        <ChefHat className="w-12 h-12 text-gray-200 mx-auto mb-3" />
+                                        <p className="text-sm text-gray-500">No recipes found. Generate some first!</p>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
                     </div>
-                </form>
-            </div>
+                </div>
+            )}
         </div>
     );
 };

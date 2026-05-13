@@ -1,14 +1,15 @@
 import { useState, useEffect } from 'react';
-import { Plus, Search, X, Calendar, AlertCircle } from 'lucide-react';
+import { Plus, Search, X, Calendar, AlertCircle, Loader2 } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
-import { dummyPantryItems, getExpiringItems } from '../data/dummyData';
+import api from '../services/api';
 
 const CATEGORIES = ['Vegetables', 'Fruits', 'Dairy', 'Meat', 'Grains', 'Spices', 'Other'];
 
 const Pantry = () => {
     const [items, setItems] = useState([]);
+    const [loading, setLoading] = useState(true);
     const [filteredItems, setFilteredItems] = useState([]);
     const [showAddModal, setShowAddModal] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
@@ -16,10 +17,29 @@ const Pantry = () => {
     const [expiringItems, setExpiringItems] = useState([]);
 
     useEffect(() => {
-        // Load dummy data
-        setItems(dummyPantryItems);
-        setExpiringItems(getExpiringItems());
+        fetchPantryItems();
     }, []);
+
+    const fetchPantryItems = async () => {
+        try {
+            setLoading(true);
+            const response = await api.get('/pantry');
+            if (response.data.success) {
+                setItems(response.data.data);
+                // Calculate expiring items
+                const sevenDaysFromNow = new Date();
+                sevenDaysFromNow.setDate(sevenDaysFromNow.getDate() + 7);
+                const expiring = response.data.data.filter(item => 
+                    item.expiry_date && new Date(item.expiry_date) <= sevenDaysFromNow
+                );
+                setExpiringItems(expiring);
+            }
+        } catch (error) {
+            toast.error('Failed to load pantry items');
+        } finally {
+            setLoading(false);
+        }
+    };
 
     useEffect(() => {
         filterItems();
@@ -41,12 +61,18 @@ const Pantry = () => {
         setFilteredItems(filtered);
     };
 
-    const handleDelete = (id) => {
+    const handleDelete = async (id) => {
         if (!confirm('Are you sure you want to delete this item?')) return;
 
-        // UI-only delete (no API call)
-        setItems(items.filter(item => item.id !== id));
-        toast.success('Item deleted');
+        try {
+            const response = await api.delete(`/pantry/${id}`);
+            if (response.data.success) {
+                setItems(items.filter(item => item.id !== id));
+                toast.success('Item deleted');
+            }
+        } catch (error) {
+            toast.error('Failed to delete item');
+        }
     };
 
     return (
@@ -70,7 +96,7 @@ const Pantry = () => {
                 </div>
 
                 {/* Expiring Soon Alert */}
-                {expiringItems.length > 0 && (
+                {!loading && expiringItems.length > 0 && (
                     <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 mb-6">
                         <div className="flex items-start gap-3">
                             <AlertCircle className="w-5 h-5 text-amber-600 mt-0.5" />
@@ -119,7 +145,12 @@ const Pantry = () => {
                 </div>
 
                 {/* Items Grid */}
-                {filteredItems.length > 0 ? (
+                {loading ? (
+                    <div className="flex flex-col items-center justify-center py-20">
+                        <Loader2 className="w-10 h-10 text-emerald-500 animate-spin mb-4" />
+                        <p className="text-gray-500">Loading your pantry...</p>
+                    </div>
+                ) : filteredItems.length > 0 ? (
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                         {filteredItems.map(item => (
                             <PantryItemCard
@@ -143,7 +174,8 @@ const Pantry = () => {
                     onClose={() => setShowAddModal(false)}
                     onSuccess={(newItem) => {
                         setItems([...items, newItem]);
-                        setExpiringItems(getExpiringItems());
+                        // Refresh expiring items logic could be here or just refetch
+                        fetchPantryItems();
                     }}
                 />
             )}
@@ -220,22 +252,26 @@ const AddItemModal = ({ onClose, onSuccess }) => {
     });
     const [loading, setLoading] = useState(false);
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
+        setLoading(true);
 
-        // UI-only add (no API call)
-        const newItem = {
-            id: Date.now(),
-            user_id: 1,
-            ...formData,
-            quantity: parseFloat(formData.quantity),
-            expiry_date: formData.expiry_date || null,
-            created_at: new Date().toISOString()
-        };
+        try {
+            const response = await api.post('/pantry', {
+                ...formData,
+                quantity: parseFloat(formData.quantity)
+            });
 
-        toast.success('Item added to pantry');
-        onSuccess(newItem);
-        onClose();
+            if (response.data.success) {
+                toast.success('Item added to pantry');
+                onSuccess(response.data.data);
+                onClose();
+            }
+        } catch (error) {
+            toast.error(error.response?.data?.message || 'Failed to add item');
+        } finally {
+            setLoading(false);
+        }
     };
 
     return (

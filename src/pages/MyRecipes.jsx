@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, Clock, ChefHat, Trash2 } from 'lucide-react';
+import { Search, Clock, ChefHat, Trash2, Loader2 } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import toast from 'react-hot-toast';
-import { dummyRecipes } from '../data/dummyData';
+import api from '../services/api';
 
 const MyRecipes = () => {
     const [recipes, setRecipes] = useState([]);
+    const [loading, setLoading] = useState(true);
     const [filteredRecipes, setFilteredRecipes] = useState([]);
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedCuisine, setSelectedCuisine] = useState('All');
@@ -16,9 +17,22 @@ const MyRecipes = () => {
     const difficulties = ['All', 'easy', 'medium', 'hard'];
 
     useEffect(() => {
-        // Load dummy recipes
-        setRecipes(dummyRecipes);
+        fetchRecipes();
     }, []);
+
+    const fetchRecipes = async () => {
+        try {
+            setLoading(true);
+            const response = await api.get('/recipes');
+            if (response.data.success) {
+                setRecipes(response.data.data);
+            }
+        } catch (error) {
+            toast.error('Failed to load recipes');
+        } finally {
+            setLoading(false);
+        }
+    };
 
     useEffect(() => {
         filterRecipes();
@@ -45,12 +59,18 @@ const MyRecipes = () => {
         setFilteredRecipes(filtered);
     };
 
-    const handleDelete = (id) => {
+    const handleDelete = async (id) => {
         if (!confirm('Are you sure you want to delete this recipe?')) return;
 
-        // UI-only delete
-        setRecipes(recipes.filter(recipe => recipe.id !== id));
-        toast.success('Recipe deleted');
+        try {
+            const response = await api.delete(`/recipes/${id}`);
+            if (response.data.success) {
+                setRecipes(recipes.filter(recipe => recipe.id !== id));
+                toast.success('Recipe deleted');
+            }
+        } catch (error) {
+            toast.error('Failed to delete recipe');
+        }
     };
 
     return (
@@ -108,14 +128,21 @@ const MyRecipes = () => {
                 </div>
 
                 {/* Recipe Count */}
-                <div className="mb-4">
-                    <p className="text-sm text-gray-600">
-                        Showing {filteredRecipes.length} of {recipes.length} recipes
-                    </p>
-                </div>
+                {!loading && (
+                    <div className="mb-4">
+                        <p className="text-sm text-gray-600">
+                            Showing {filteredRecipes.length} of {recipes.length} recipes
+                        </p>
+                    </div>
+                )}
 
                 {/* Recipes Grid */}
-                {filteredRecipes.length > 0 ? (
+                {loading ? (
+                    <div className="flex flex-col items-center justify-center py-20">
+                        <Loader2 className="w-10 h-10 text-emerald-500 animate-spin mb-4" />
+                        <p className="text-gray-500">Loading recipes...</p>
+                    </div>
+                ) : filteredRecipes.length > 0 ? (
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                         {filteredRecipes.map(recipe => (
                             <RecipeCard
